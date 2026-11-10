@@ -10,6 +10,7 @@ import LoggerService from "@bp/service/logger/logger-service";
 import LoggerServiceFactory from "@bp/service/logger/logger-service-factory";
 import { inferGitClient, inferGitApiUrl, getGitTokenFromEnv } from "@bp/service/git/git-util";
 import { injectError, injectTargetBranch } from "./runner-util";
+import ScriptService from "@bp/service/script/script-service";
 
 export interface BackportResult {
   branch: string;
@@ -21,7 +22,7 @@ export interface BackportResult {
 interface Git {
   gitClientType: GitClientType;
   gitClientApi: Pick<GitClient, ("getLatestPullRequestComments" | "createPullRequest" | "createPullRequestComment")>;
-  gitCli: Pick<GitCLIService, ("clone" | "createLocalBranch" | "fetch" | "hasRemoteOriginalWork" | "hasLocalOriginalWork" | "cherryPick" | "addRemote" | "push" | "pointToSameCommit" | "runPostCommand" | "stageAndCommit" )>;
+  gitCli: Pick<GitCLIService, ("clone" | "createLocalBranch" | "fetch" | "hasRemoteOriginalWork" | "hasLocalOriginalWork" | "cherryPick" | "addRemote" | "push" | "pointToSameCommit" | "stageAndCommit" )>;
 }
 
 /**
@@ -87,6 +88,7 @@ export default class Runner {
 
     // start local git operations
     const git: GitCLIService = new GitCLIService(configs.auth, configs.git);
+    const script = new ScriptService();
 
     const failures: string[] = [];
     const results: BackportResult[] = [];
@@ -99,7 +101,7 @@ export default class Runner {
           gitClientType: gitClientType,
           gitClientApi: gitApi,
           gitCli: git,
-        });
+        }, script);
         results.push({ branch: pr.base, result: result === "skipped" ? "SKIPPED" : "OK", error: "-", url: result === "skipped" ? undefined : result });
       } catch (error) {
         failures.push(error as string);
@@ -168,7 +170,7 @@ export default class Runner {
     }
   }
 
-  async executeBackport(configs: Configs, backportPR: BackportPullRequest, git: Git): Promise<string | undefined> {
+  async executeBackport(configs: Configs, backportPR: BackportPullRequest, git: Git, script: Pick<ScriptService, "runScript">): Promise<string | undefined> {
     const notifyError = !configs.dryRun && configs.errorNotification.enabled && configs.errorNotification.message.length > 0;
 
     if (notifyError && await this.failureAlreadyReported(configs, backportPR, git)) {
@@ -178,7 +180,7 @@ export default class Runner {
 
     let i = 0;
     let url: string | undefined;
-    for (const step of backportSteps(this.logger, configs, backportPR, git)) {
+    for (const step of backportSteps(this.logger, configs, backportPR, git, script)) {
       try {
         const stepResult = await step();
         if (stepResult) {url = stepResult;}
@@ -214,7 +216,7 @@ function failureMarker(base: string): string {
   return `<!-- git-backporting: backport to ${base} failed -->`;
 }
 
-function* backportSteps(logger: Pick<LoggerService, "debug" | "info" | "warn">, configs: Configs, backportPR: BackportPullRequest, git: Git): Generator<() => Promise<string | void>, void, unknown> {
+function* backportSteps(logger: Pick<LoggerService, "debug" | "info" | "warn">, configs: Configs, backportPR: BackportPullRequest, git: Git, script: Pick<ScriptService, "runScript">): Generator<() => Promise<string | void>, void, unknown> {
   // every failible operation should be in one dedicated closure
 
   // whether the backport pr targets a different repository than the original pull request's one (--tb-repo),
@@ -276,7 +278,7 @@ function* backportSteps(logger: Pick<LoggerService, "debug" | "info" | "warn">, 
   if (configs.postCommand) {
     yield async () => {
       logger.info(`Running post-command: ${configs.postCommand}`);
-      await git.gitCli.runPostCommand(configs.folder, configs.postCommand!);
+      await script.runScript(configs.folder, configs.postCommand!);
       await git.gitCli.stageAndCommit(configs.folder, configs.postCommandCommitMessage);
     };
   }
@@ -389,9 +391,6 @@ async function backportScript(configs: Configs, backportPR: BackportPullRequest,
       s += "# check if there is anything to push";
       return refA === refB; // always let the script continue (interesting case)
     },
-    async runPostCommand(_cwd: string, command: string): Promise<void> {
-      s += command;
-    },
     async stageAndCommit(_cwd: string, message: string): Promise<void> {
       s += `git add -A && git diff --cached --quiet || git commit -m "${message}"`;
     },
@@ -423,6 +422,10 @@ async function backportScript(configs: Configs, backportPR: BackportPullRequest,
       }
     },
     gitCli: fakeGitCli,
+  }, {
+    async runScript(_cwd: string, command: string): Promise<void> {
+      s += command + "\n";
+    },
   })) {
     if (i == failed) {
       s += "# the step below failed\n";
