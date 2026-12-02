@@ -201,6 +201,10 @@ To retry the backport, delete the failure comment (or edit out the marker).
 
 When backporting across major version branches, the cherry-picked code may contain import paths or references that are correct on the source branch but wrong on the target branch (e.g., Go module paths, Python package versions, namespace renames). The `--post-command` option lets you run an arbitrary shell command after the cherry-pick(s) succeed but before the result is committed and pushed. If the command produces changes, they are staged and included in an additional fixup commit.
 
+The command is skipped if cherry-picking leaves the backport branch at the target commit, such as when all changes are already applied and `--empty-commit` is `drop`.
+
+If the command or its fixup commit fails, pending tracked changes are discarded and untracked files and directories, including ignored files, are removed from the backport working folder before the next target is attempted. Use a dedicated working folder for backports. If cleanup fails, remaining targets are not attempted.
+
 Example: fix Go module imports after backporting from `main` (v3) to `release-2.0` (v2):
 ```bash
 $ git-backporting -tb release-2.0 -pr https://github.com/owner/repo/pull/42 -a ***** \

@@ -248,6 +248,16 @@ export default class GitCLIService {
   }
 
   /**
+   * Discard tracked changes and remove untracked files, including ignored files,
+   * left by a failed post-command in the backport clone.
+   */
+  async discardChanges(cwd: string): Promise<void> {
+    this.logger.info("Discarding changes left by the failed post-command");
+    await this.git(cwd).raw(["reset", "--hard", "HEAD"]);
+    await this.git(cwd).raw(["clean", "-fdx"]);
+  }
+
+  /**
    * Stage all changes and create a commit if there are any modifications.
    * If there are no changes, this is a no-op.
    * @param cwd working directory

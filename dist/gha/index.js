@@ -735,6 +735,15 @@ class GitCLIService {
         return shaA === shaB;
     }
     /**
+     * Discard tracked changes and remove untracked files, including ignored files,
+     * left by a failed post-command in the backport clone.
+     */
+    async discardChanges(cwd) {
+        this.logger.info("Discarding changes left by the failed post-command");
+        await this.git(cwd).raw(["reset", "--hard", "HEAD"]);
+        await this.git(cwd).raw(["clean", "-fdx"]);
+    }
+    /**
      * Stage all changes and create a commit if there are any modifications.
      * If there are no changes, this is a no-op.
      * @param cwd working directory
@@ -1858,6 +1867,8 @@ const logger_service_factory_1 = __importDefault(__nccwpck_require__(8936));
 const git_util_1 = __nccwpck_require__(9080);
 const runner_util_1 = __nccwpck_require__(9632);
 const script_service_1 = __importDefault(__nccwpck_require__(1279));
+class PostCommandCleanupError extends AggregateError {
+}
 /**
  * Main runner implementation, it implements the core logic flow
  */
@@ -1931,6 +1942,11 @@ class Runner {
             catch (error) {
                 failures.push(error);
                 results.push({ branch: pr.base, result: "KO", error: String(error) });
+                if (error instanceof PostCommandCleanupError) {
+                    this.logger.error("Stopping backports because post-command cleanup failed");
+                    this.logger.clearContext();
+                    break;
+                }
             }
             this.logger.clearContext();
         }
@@ -2022,7 +2038,15 @@ class Runner {
                     }
                     comment += `\n\nThe backport to \`${backportPR.base}\` will not be retried until this comment is deleted.`;
                     comment += `\n\n${failureMarker(backportPR.base)}`;
-                    await git.gitClientApi.createPullRequestComment(configs.originalPullRequest.url, comment);
+                    try {
+                        await git.gitClientApi.createPullRequestComment(configs.originalPullRequest.url, comment);
+                    }
+                    catch (notificationError) {
+                        if (!(error instanceof PostCommandCleanupError)) {
+                            throw notificationError;
+                        }
+                        this.logger.error(`Unable to report post-command cleanup failure: ${notificationError}`);
+                    }
                 }
                 throw error;
             }
@@ -2087,14 +2111,6 @@ function* backportSteps(logger, configs, backportPR, git, script) {
             await git.gitCli.cherryPick(configs.folder, sha, configs.mergeStrategy, configs.mergeStrategyOption, configs.cherryPickOptions, configs.emptyCommit);
         };
     }
-    // 9. run post-command if configured
-    if (configs.postCommand) {
-        yield async () => {
-            logger.info(`Running post-command: ${configs.postCommand}`);
-            await script.runScript(configs.folder, configs.postCommand);
-            await git.gitCli.stageAndCommit(configs.folder, configs.postCommandCommitMessage);
-        };
-    }
     // stop early if backport already happened
     let unchanged = false;
     yield async () => {
@@ -2105,6 +2121,25 @@ function* backportSteps(logger, configs, backportPR, git, script) {
     };
     if (unchanged) {
         return;
+    }
+    // 9. run post-command only when cherry-picking added commits
+    if (configs.postCommand) {
+        yield async () => {
+            logger.info(`Running post-command: ${configs.postCommand}`);
+            try {
+                await script.runScript(configs.folder, configs.postCommand);
+                await git.gitCli.stageAndCommit(configs.folder, configs.postCommandCommitMessage);
+            }
+            catch (error) {
+                try {
+                    await git.gitCli.discardChanges(configs.folder);
+                }
+                catch (cleanupError) {
+                    throw new PostCommandCleanupError([error, cleanupError], `Post-command failed: ${error}; cleanup failed: ${cleanupError}`);
+                }
+                throw error;
+            }
+        };
     }
     let target_remote = undefined;
     if (backportPR.headRepo) {
@@ -2196,6 +2231,9 @@ async function backportScript(configs, backportPR, git, failed) {
         async pointToSameCommit(_cwd, refA, refB) {
             s += "# check if there is anything to push";
             return refA === refB; // always let the script continue (interesting case)
+        },
+        async discardChanges(_cwd) {
+            s += "git reset --hard HEAD && git clean -fdx";
         },
         async stageAndCommit(_cwd, message) {
             s += `git add -A && git diff --cached --quiet || git commit -m "${message}"`;

@@ -4,6 +4,7 @@ import { spawnSync } from "child_process";
 import { assert } from "console";
 import path from "path";
 import fs from "fs";
+import os from "os";
 
 let git: GitCLIService;
 let cwd: string;
@@ -143,6 +144,48 @@ describe("git cli service", () => {
     // use rev-parse to double check the current branch is the expected one
     const post = spawnSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], { cwd }).stdout.toString().trim();
     expect(post).toEqual("tbranch");
+  });
+
+  test("discardChanges restores HEAD and removes staged, untracked, and ignored files", async () => {
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "backport-cleanup-"));
+    const runGit = (...args: string[]): string => {
+      const result = spawnSync("git", args, { cwd: folder, encoding: "utf-8" });
+      expect(result.status).toBe(0);
+      return result.stdout.trim();
+    };
+    try {
+      runGit("init");
+      runGit("config", "user.name", "Test");
+      runGit("config", "user.email", "test@example.com");
+      fs.writeFileSync(path.join(folder, "tracked.txt"), "original");
+      fs.writeFileSync(path.join(folder, "deleted.txt"), "keep");
+      fs.writeFileSync(path.join(folder, ".gitignore"), "ignored/\n");
+      runGit("add", "tracked.txt", "deleted.txt", ".gitignore");
+      runGit("-c", "commit.gpgsign=false", "commit", "-m", "Initial state");
+      const head = runGit("rev-parse", "HEAD");
+
+      fs.writeFileSync(path.join(folder, "tracked.txt"), "staged");
+      fs.writeFileSync(path.join(folder, "staged.txt"), "new");
+      runGit("add", "tracked.txt", "staged.txt");
+      fs.writeFileSync(path.join(folder, "tracked.txt"), "unstaged");
+      fs.unlinkSync(path.join(folder, "deleted.txt"));
+      for (const name of ["untracked", "ignored"]) {
+        fs.mkdirSync(path.join(folder, name));
+        fs.writeFileSync(path.join(folder, name, "artifact"), "generated");
+      }
+
+      await git.discardChanges(folder);
+
+      expect(runGit("status", "--porcelain", "--ignored")).toBe("");
+      expect(runGit("rev-parse", "HEAD")).toBe(head);
+      expect(fs.readFileSync(path.join(folder, "tracked.txt"), "utf-8")).toBe("original");
+      expect(fs.readFileSync(path.join(folder, "deleted.txt"), "utf-8")).toBe("keep");
+      for (const name of ["staged.txt", "untracked", "ignored"]) {
+        expect(fs.existsSync(path.join(folder, name))).toBe(false);
+      }
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   test("add remote twice updates the url instead of throwing", async () => {

@@ -126,7 +126,9 @@ inputs:
     description: >
       Shell command to run after cherry-pick(s) succeed but before the result is
       committed and pushed. If the command produces changes, they are staged and
-      included in an additional fixup commit.
+      included in an additional fixup commit. Skipped if cherry-picking adds no
+      commits. On failure, pending changes and untracked files (including ignored
+      files) are removed from the working folder before the next target.
     required: false
   post-command-commit-message:
     description: >

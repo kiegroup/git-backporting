@@ -19,10 +19,12 @@ export interface BackportResult {
   url?: string;
 }
 
+class PostCommandCleanupError extends AggregateError {}
+
 interface Git {
   gitClientType: GitClientType;
   gitClientApi: Pick<GitClient, ("getLatestPullRequestComments" | "createPullRequest" | "createPullRequestComment")>;
-  gitCli: Pick<GitCLIService, ("clone" | "createLocalBranch" | "fetch" | "hasRemoteOriginalWork" | "hasLocalOriginalWork" | "cherryPick" | "addRemote" | "push" | "pointToSameCommit" | "stageAndCommit" )>;
+  gitCli: Pick<GitCLIService, ("clone" | "createLocalBranch" | "fetch" | "hasRemoteOriginalWork" | "hasLocalOriginalWork" | "cherryPick" | "addRemote" | "push" | "pointToSameCommit" | "stageAndCommit" | "discardChanges" )>;
 }
 
 /**
@@ -106,6 +108,11 @@ export default class Runner {
       } catch (error) {
         failures.push(error as string);
         results.push({ branch: pr.base, result: "KO", error: String(error) });
+        if (error instanceof PostCommandCleanupError) {
+          this.logger.error("Stopping backports because post-command cleanup failed");
+          this.logger.clearContext();
+          break;
+        }
       }
       this.logger.clearContext();
     }
@@ -200,7 +207,14 @@ export default class Runner {
           }
           comment += `\n\nThe backport to \`${backportPR.base}\` will not be retried until this comment is deleted.`;
           comment += `\n\n${failureMarker(backportPR.base)}`;
-          await git.gitClientApi.createPullRequestComment(configs.originalPullRequest.url, comment);
+          try {
+            await git.gitClientApi.createPullRequestComment(configs.originalPullRequest.url, comment);
+          } catch (notificationError) {
+            if (!(error instanceof PostCommandCleanupError)) {
+              throw notificationError;
+            }
+            this.logger.error(`Unable to report post-command cleanup failure: ${notificationError}`);
+          }
         }
         throw error;
       }
@@ -274,15 +288,6 @@ function* backportSteps(logger: Pick<LoggerService, "debug" | "info" | "warn">, 
     };
   }
 
-  // 9. run post-command if configured
-  if (configs.postCommand) {
-    yield async () => {
-      logger.info(`Running post-command: ${configs.postCommand}`);
-      await script.runScript(configs.folder, configs.postCommand!);
-      await git.gitCli.stageAndCommit(configs.folder, configs.postCommandCommitMessage);
-    };
-  }
-
   // stop early if backport already happened
   let unchanged = false;
   yield async () => {
@@ -293,6 +298,24 @@ function* backportSteps(logger: Pick<LoggerService, "debug" | "info" | "warn">, 
   };
   if (unchanged) {
     return;
+  }
+
+  // 9. run post-command only when cherry-picking added commits
+  if (configs.postCommand) {
+    yield async () => {
+      logger.info(`Running post-command: ${configs.postCommand}`);
+      try {
+        await script.runScript(configs.folder, configs.postCommand!);
+        await git.gitCli.stageAndCommit(configs.folder, configs.postCommandCommitMessage);
+      } catch (error) {
+        try {
+          await git.gitCli.discardChanges(configs.folder);
+        } catch (cleanupError) {
+          throw new PostCommandCleanupError([error, cleanupError], `Post-command failed: ${error}; cleanup failed: ${cleanupError}`);
+        }
+        throw error;
+      }
+    };
   }
 
   let target_remote: string | undefined = undefined;
@@ -390,6 +413,9 @@ async function backportScript(configs: Configs, backportPR: BackportPullRequest,
     async pointToSameCommit(_cwd: string, refA: string, refB: string): Promise<boolean> {
       s += "# check if there is anything to push";
       return refA === refB; // always let the script continue (interesting case)
+    },
+    async discardChanges(_cwd: string): Promise<void> {
+      s += "git reset --hard HEAD && git clean -fdx";
     },
     async stageAndCommit(_cwd: string, message: string): Promise<void> {
       s += `git add -A && git diff --cached --quiet || git commit -m "${message}"`;

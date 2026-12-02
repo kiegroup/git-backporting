@@ -1787,14 +1787,100 @@ The backport to ${"`v3`"} will not be retried until this comment is deleted.
     const cherryPick = jest.mocked(GitCLIService.prototype.cherryPick);
     const runScript = jest.mocked(ScriptService.prototype.runScript);
     const stageAndCommit = jest.mocked(GitCLIService.prototype.stageAndCommit);
+    const pointToSameCommit = jest.mocked(GitCLIService.prototype.pointToSameCommit);
     const push = jest.mocked(GitCLIService.prototype.push);
     expect(cherryPick).toHaveBeenCalledTimes(2);
     expect(runScript).toHaveBeenCalledTimes(1);
     expect(stageAndCommit).toHaveBeenCalledTimes(1);
     expect(push).toHaveBeenCalledTimes(1);
-    expect(cherryPick.mock.invocationCallOrder[1]).toBeLessThan(runScript.mock.invocationCallOrder[0]);
+    expect(pointToSameCommit).toHaveBeenCalledTimes(1);
+    expect(cherryPick.mock.invocationCallOrder[1]).toBeLessThan(pointToSameCommit.mock.invocationCallOrder[0]);
+    expect(pointToSameCommit.mock.invocationCallOrder[0]).toBeLessThan(runScript.mock.invocationCallOrder[0]);
     expect(runScript.mock.invocationCallOrder[0]).toBeLessThan(stageAndCommit.mock.invocationCallOrder[0]);
     expect(stageAndCommit.mock.invocationCallOrder[0]).toBeLessThan(push.mock.invocationCallOrder[0]);
+    expect(GitCLIService.prototype.discardChanges).not.toHaveBeenCalled();
+  });
+
+  test("already-applied cherry-picks skip the post-command and commit and push", async () => {
+    jest.mocked(GitCLIService.prototype.pointToSameCommit).mockResolvedValueOnce(true);
+    addProcessArgs([
+      "-tb", "target",
+      "-pr", "https://github.com/owner/reponame/pull/2368",
+      "--post-command", "go mod tidy",
+    ]);
+
+    await runner.execute();
+
+    expect(GitCLIService.prototype.cherryPick).toHaveBeenCalledWith(
+      process.cwd() + "/bp", expect.any(String), undefined, undefined, undefined, "drop"
+    );
+    expect(ScriptService.prototype.runScript).not.toHaveBeenCalled();
+    expect(GitCLIService.prototype.stageAndCommit).not.toHaveBeenCalled();
+    expect(GitCLIService.prototype.discardChanges).not.toHaveBeenCalled();
+    expect(GitCLIService.prototype.push).not.toHaveBeenCalled();
+    expect(GitHubClient.prototype.createPullRequest).not.toHaveBeenCalled();
+  });
+
+  test("a failed post-command is cleaned up before the next target starts", async () => {
+    jest.mocked(ScriptService.prototype.runScript).mockRejectedValueOnce(new Error("Script failed"));
+    addProcessArgs([
+      "-tb", "v1, v2",
+      "-pr", "https://github.com/owner/reponame/pull/2368",
+      "--post-command", "go mod tidy",
+    ]);
+
+    await expect(runner.execute()).rejects.toThrow("Script failed");
+
+    const runScript = jest.mocked(ScriptService.prototype.runScript);
+    const discardChanges = jest.mocked(GitCLIService.prototype.discardChanges);
+    const clone = jest.mocked(GitCLIService.prototype.clone);
+    expect(runScript).toHaveBeenCalledTimes(2);
+    expect(discardChanges).toHaveBeenCalledTimes(1);
+    expect(discardChanges.mock.invocationCallOrder[0]).toBeGreaterThan(runScript.mock.invocationCallOrder[0]);
+    expect(discardChanges.mock.invocationCallOrder[0]).toBeLessThan(clone.mock.invocationCallOrder[1]);
+    expect(GitCLIService.prototype.stageAndCommit).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.push).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.push).toHaveBeenCalledWith(process.cwd() + "/bp", "bp-v2-28f63db", undefined);
+  });
+
+  test.each([false, true])("cleanup failure stops the remaining targets even if notification fails (%j)", async notificationFails => {
+    jest.mocked(ScriptService.prototype.runScript).mockRejectedValueOnce(new Error("Script failed"));
+    jest.mocked(GitCLIService.prototype.discardChanges).mockRejectedValueOnce(new Error("Reset failed"));
+    if (notificationFails) {
+      jest.mocked(GitHubClient.prototype.createPullRequestComment).mockRejectedValueOnce(new Error("Notification failed"));
+    }
+    addProcessArgs([
+      "-tb", "v1, v2",
+      "-pr", "https://github.com/owner/reponame/pull/2368",
+      "--post-command", "go mod tidy",
+    ]);
+
+    if (notificationFails) {
+      addProcessArgs(["--enable-err-notification"]);
+    }
+
+    await expect(runner.execute()).rejects.toThrow("Post-command failed: Error: Script failed; cleanup failed: Error: Reset failed");
+
+    expect(GitCLIService.prototype.clone).toHaveBeenCalledTimes(1);
+    expect(ScriptService.prototype.runScript).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.discardChanges).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.stageAndCommit).not.toHaveBeenCalled();
+    expect(GitCLIService.prototype.push).not.toHaveBeenCalled();
+  });
+
+  test("a failed post-command commit also discards the pending changes", async () => {
+    jest.mocked(GitCLIService.prototype.stageAndCommit).mockRejectedValueOnce(new Error("Commit failed"));
+    addProcessArgs([
+      "-tb", "target",
+      "-pr", "https://github.com/owner/reponame/pull/2368",
+      "--post-command", "go mod tidy",
+    ]);
+
+    await expect(runner.execute()).rejects.toThrow("Commit failed");
+
+    expect(ScriptService.prototype.runScript).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.discardChanges).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.push).not.toHaveBeenCalled();
   });
 
   test("script failure stops commit and push and reconstructs the command without rerunning it", async () => {
@@ -1809,6 +1895,8 @@ The backport to ${"`v3`"} will not be retried until this comment is deleted.
     await expect(runner.execute()).rejects.toThrow("Script failed");
 
     expect(ScriptService.prototype.runScript).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.discardChanges).toHaveBeenCalledTimes(1);
+    expect(GitCLIService.prototype.discardChanges).toHaveBeenCalledWith(process.cwd() + "/bp");
     expect(GitCLIService.prototype.stageAndCommit).not.toHaveBeenCalled();
     expect(GitCLIService.prototype.push).not.toHaveBeenCalled();
     expect(GitHubClient.prototype.createPullRequest).not.toHaveBeenCalled();
