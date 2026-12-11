@@ -246,4 +246,33 @@ export default class GitCLIService {
     const shaB = await this.git(cwd).revparse(refB);
     return shaA === shaB;
   }
+
+  /**
+   * Discard tracked changes and remove untracked files, including ignored files,
+   * left by a failed post-command in the backport clone.
+   */
+  async discardChanges(cwd: string): Promise<void> {
+    this.logger.info("Discarding changes left by the failed post-command");
+    await this.git(cwd).raw(["reset", "--hard", "HEAD"]);
+    await this.git(cwd).raw(["clean", "-fdx"]);
+  }
+
+  /**
+   * Stage all changes and create a commit if there are any modifications.
+   * If there are no changes, this is a no-op.
+   * @param cwd working directory
+   * @param message commit message
+   */
+  async stageAndCommit(cwd: string, message: string): Promise<void> {
+    const status = await this.git(cwd).status();
+    const hasChanges = status.files.length > 0;
+    if (!hasChanges) {
+      this.logger.info("Post-command produced no changes, skipping commit");
+      return;
+    }
+
+    this.logger.info(`Post-command produced changes, committing with message: ${message}`);
+    await this.git(cwd).add("-A");
+    await this.git(cwd).commit(message);
+  }
 }

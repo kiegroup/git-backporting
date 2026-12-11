@@ -75,6 +75,8 @@ class ArgsParser {
             emptyCommit: this.getOrDefault(args.emptyCommit),
             comments: this.getOrDefault(args.comments),
             enableErrorNotification: this.getOrDefault(args.enableErrorNotification, false),
+            postCommand: this.getOrDefault(args.postCommand),
+            postCommandCommitMessage: this.getOrDefault(args.postCommandCommitMessage),
         };
     }
 }
@@ -218,6 +220,8 @@ class CLIArgsParser extends args_parser_1.default {
             .option("--empty-commit <drop|keep|stop>", "how to behave with empty commits")
             .option("--comments <comments>", "semicolon separated list of additional comments to be posted to the backported pull request", args_utils_1.getAsSemicolonSeparatedList)
             .option("--enable-err-notification", "if true, enable the error notification as comment on the original pull request")
+            .option("--post-command <command>", "shell command to run after cherry-pick, before commit/push")
+            .option("--post-command-commit-message <message>", "commit message for changes produced by post-command")
             .option("-cf, --config-file <config-file>", "configuration file containing all valid options, the json must match Args interface");
     }
     readArgs() {
@@ -259,6 +263,8 @@ class CLIArgsParser extends args_parser_1.default {
                 emptyCommit: opts.emptyCommit,
                 comments: opts.comments,
                 enableErrorNotification: opts.enableErrNotification,
+                postCommand: opts.postCommand,
+                postCommandCommitMessage: opts.postCommandCommitMessage,
             };
         }
         return args;
@@ -399,6 +405,8 @@ class PullRequestConfigsParser extends configs_parser_1.default {
                 enabled: args.enableErrorNotification ?? false,
                 message: this.getDefaultErrorComment(),
             },
+            postCommand: args.postCommand,
+            postCommandCommitMessage: args.postCommandCommitMessage ?? "fixup: post-backport adjustments",
         };
     }
     getDefaultFolder() {
@@ -764,6 +772,32 @@ class GitCLIService {
         const shaA = await this.git(cwd).revparse(refA);
         const shaB = await this.git(cwd).revparse(refB);
         return shaA === shaB;
+    }
+    /**
+     * Discard tracked changes and remove untracked files, including ignored files,
+     * left by a failed post-command in the backport clone.
+     */
+    async discardChanges(cwd) {
+        this.logger.info("Discarding changes left by the failed post-command");
+        await this.git(cwd).raw(["reset", "--hard", "HEAD"]);
+        await this.git(cwd).raw(["clean", "-fdx"]);
+    }
+    /**
+     * Stage all changes and create a commit if there are any modifications.
+     * If there are no changes, this is a no-op.
+     * @param cwd working directory
+     * @param message commit message
+     */
+    async stageAndCommit(cwd, message) {
+        const status = await this.git(cwd).status();
+        const hasChanges = status.files.length > 0;
+        if (!hasChanges) {
+            this.logger.info("Post-command produced no changes, skipping commit");
+            return;
+        }
+        this.logger.info(`Post-command produced changes, committing with message: ${message}`);
+        await this.git(cwd).add("-A");
+        await this.git(cwd).commit(message);
     }
 }
 exports["default"] = GitCLIService;
@@ -1871,6 +1905,9 @@ const git_types_1 = __nccwpck_require__(750);
 const logger_service_factory_1 = __importDefault(__nccwpck_require__(8936));
 const git_util_1 = __nccwpck_require__(9080);
 const runner_util_1 = __nccwpck_require__(9632);
+const script_service_1 = __importDefault(__nccwpck_require__(1279));
+class PostCommandCleanupError extends AggregateError {
+}
 /**
  * Main runner implementation, it implements the core logic flow
  */
@@ -1926,6 +1963,7 @@ class Runner {
         const backportPRs = configs.backportPullRequests;
         // start local git operations
         const git = new git_cli_1.default(configs.auth, configs.git);
+        const script = new script_service_1.default();
         const failures = [];
         const results = [];
         // we need sequential backporting as they will operate on the same folder
@@ -1937,12 +1975,17 @@ class Runner {
                     gitClientType: gitClientType,
                     gitClientApi: gitApi,
                     gitCli: git,
-                });
+                }, script);
                 results.push({ branch: pr.base, result: result === "skipped" ? "SKIPPED" : "OK", error: "-", url: result === "skipped" ? undefined : result });
             }
             catch (error) {
                 failures.push(error);
                 results.push({ branch: pr.base, result: "KO", error: String(error) });
+                if (error instanceof PostCommandCleanupError) {
+                    this.logger.error("Stopping backports because post-command cleanup failed");
+                    this.logger.clearContext();
+                    break;
+                }
             }
             this.logger.clearContext();
         }
@@ -2002,7 +2045,7 @@ class Runner {
             return false;
         }
     }
-    async executeBackport(configs, backportPR, git) {
+    async executeBackport(configs, backportPR, git, script) {
         const notifyError = !configs.dryRun && configs.errorNotification.enabled && configs.errorNotification.message.length > 0;
         if (notifyError && await this.failureAlreadyReported(configs, backportPR, git)) {
             this.logger.warn(`Backport to ${backportPR.base} already failed. Delete failure comment to retry. Skipping.`);
@@ -2010,7 +2053,7 @@ class Runner {
         }
         let i = 0;
         let url;
-        for (const step of backportSteps(this.logger, configs, backportPR, git)) {
+        for (const step of backportSteps(this.logger, configs, backportPR, git, script)) {
             try {
                 const stepResult = await step();
                 if (stepResult) {
@@ -2034,7 +2077,15 @@ class Runner {
                     }
                     comment += `\n\nThe backport to \`${backportPR.base}\` will not be retried until this comment is deleted.`;
                     comment += `\n\n${failureMarker(backportPR.base)}`;
-                    await git.gitClientApi.createPullRequestComment(configs.originalPullRequest.url, comment);
+                    try {
+                        await git.gitClientApi.createPullRequestComment(configs.originalPullRequest.url, comment);
+                    }
+                    catch (notificationError) {
+                        if (!(error instanceof PostCommandCleanupError)) {
+                            throw notificationError;
+                        }
+                        this.logger.error(`Unable to report post-command cleanup failure: ${notificationError}`);
+                    }
                 }
                 throw error;
             }
@@ -2048,7 +2099,7 @@ exports["default"] = Runner;
 function failureMarker(base) {
     return `<!-- git-backporting: backport to ${base} failed -->`;
 }
-function* backportSteps(logger, configs, backportPR, git) {
+function* backportSteps(logger, configs, backportPR, git, script) {
     // every failible operation should be in one dedicated closure
     // whether the backport pr targets a different repository than the original pull request's one (--tb-repo),
     // in which case the original pr's commits are not reachable from a clone of the backport target repo alone
@@ -2109,6 +2160,25 @@ function* backportSteps(logger, configs, backportPR, git) {
     };
     if (unchanged) {
         return;
+    }
+    // 9. run post-command only when cherry-picking added commits
+    if (configs.postCommand) {
+        yield async () => {
+            logger.info(`Running post-command: ${configs.postCommand}`);
+            try {
+                await script.runScript(configs.folder, configs.postCommand);
+                await git.gitCli.stageAndCommit(configs.folder, configs.postCommandCommitMessage);
+            }
+            catch (error) {
+                try {
+                    await git.gitCli.discardChanges(configs.folder);
+                }
+                catch (cleanupError) {
+                    throw new PostCommandCleanupError([error, cleanupError], `Post-command failed: ${error}; cleanup failed: ${cleanupError}`);
+                }
+                throw error;
+            }
+        };
     }
     let target_remote = undefined;
     if (backportPR.headRepo) {
@@ -2201,6 +2271,12 @@ async function backportScript(configs, backportPR, git, failed) {
             s += "# check if there is anything to push";
             return refA === refB; // always let the script continue (interesting case)
         },
+        async discardChanges(_cwd) {
+            s += "git reset --hard HEAD && git clean -fdx";
+        },
+        async stageAndCommit(_cwd, message) {
+            s += `git add -A && git diff --cached --quiet || git commit -m "${message}"`;
+        },
         async addRemote(_cwd, remote, remoteName = "fork") {
             s += `git remote add ${remoteName} ${remote}`;
         },
@@ -2229,6 +2305,10 @@ async function backportScript(configs, backportPR, git, failed) {
             }
         },
         gitCli: fakeGitCli,
+    }, {
+        async runScript(_cwd, command) {
+            s += command + "\n";
+        },
     })) {
         if (i == failed) {
             s += "# the step below failed\n";
@@ -2242,6 +2322,53 @@ async function backportScript(configs, backportPR, git, failed) {
     }
     return steps;
 }
+
+
+/***/ }),
+
+/***/ 1279:
+/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+
+"use strict";
+
+var __importDefault = (this && this.__importDefault) || function (mod) {
+    return (mod && mod.__esModule) ? mod : { "default": mod };
+};
+Object.defineProperty(exports, "__esModule", ({ value: true }));
+const logger_service_factory_1 = __importDefault(__nccwpck_require__(8936));
+const child_process_1 = __nccwpck_require__(2081);
+/**
+ * Shell script executor service.
+ */
+class ScriptService {
+    logger;
+    constructor() {
+        this.logger = logger_service_factory_1.default.getLogger();
+    }
+    /**
+     * Run an arbitrary shell command in the given working directory.
+     * Throws if the command exits with a non-zero status.
+     * @param cwd working directory
+     * @param command shell command to execute
+     */
+    async runScript(cwd, command) {
+        this.logger.info(`Running script: ${command}`);
+        try {
+            const output = (0, child_process_1.execSync)(command, {
+                cwd,
+                stdio: ["pipe", "pipe", "pipe"],
+                encoding: "utf-8",
+            });
+            if (output && output.trim().length > 0) {
+                this.logger.info(`Script output:\n${output}`);
+            }
+        }
+        catch (error) {
+            throw new Error(`Script failed: ${error}`, { cause: error });
+        }
+    }
+}
+exports["default"] = ScriptService;
 
 
 /***/ }),
