@@ -4,7 +4,7 @@ import GitCLIService, { NonFastForwardError } from "@bp/service/git/git-cli";
 import GitHubClient from "@bp/service/git/github/github-client";
 import CLIArgsParser from "@bp/service/args/cli/cli-args-parser";
 import { addProcessArgs, createTestFile, removeTestFile, resetEnvTokens, resetProcessArgs } from "../../support/utils";
-import { mockCodebergClient } from "../../support/mock/git-client-mock-support";
+import { mockCodebergClient } from "../../support/mock/codeberg-client-mock-support";
 import GitClientFactory from "@bp/service/git/git-client-factory";
 import { BackportPullRequest, GitClientType } from "@bp/service/git/git.types";
 import { AuthTokenId } from "@bp/service/configs/configs.types";
@@ -30,9 +30,6 @@ const GITHUB_MERGED_PR_W_OVERRIDES_CONFIG_FILE_CONTENT = {
 };
 
 jest.mock("@bp/service/git/git-cli");
-jest.spyOn(GitHubClient.prototype, "createPullRequest");
-jest.spyOn(GitHubClient.prototype, "createPullRequestComment");
-jest.spyOn(GitClientFactory, "getOrCreate");
 
 let parser: ArgsParser;
 let runner: Runner;
@@ -48,6 +45,13 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  jest.restoreAllMocks();
+  jest.resetAllMocks();
+  GitClientFactory.reset();
+  jest.spyOn(GitHubClient.prototype, "createPullRequest");
+  jest.spyOn(GitHubClient.prototype, "createPullRequestComment");
+  jest.spyOn(GitClientFactory, "getOrCreate");
+
   // reset process.env variables
   resetProcessArgs();
 

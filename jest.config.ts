@@ -16,6 +16,11 @@ const jestConfig: Config.InitialOptions = {
     "^@bp/(.*)$": "<rootDir>/src/$1",
   },
   clearMocks: true,
+  setupFilesAfterEnv: ["<rootDir>/test/setup.ts"],
+  collectCoverageFrom: ["<rootDir>/src/**/*.ts"],
+  coverageThreshold: {
+    global: { statements: 86.43, branches: 79.41, functions: 86.06, lines: 86.44 },
+  },
   restoreMocks: false,
   resetMocks: false,
   modulePathIgnorePatterns: ["<rootDir>/build/", "<rootDir>/dist/"],

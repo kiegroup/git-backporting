@@ -4,7 +4,7 @@ import GitCLIService from "@bp/service/git/git-cli";
 import GitHubClient from "@bp/service/git/github/github-client";
 import GHAArgsParser from "@bp/service/args/gha/gha-args-parser";
 import { createTestFile, removeTestFile, resetEnvTokens, spyGetInput } from "../../support/utils";
-import { mockGitHubClient } from "../../support/mock/git-client-mock-support";
+import { mockGitHubClient } from "../../support/mock/github-client-mock-support";
 import GitClientFactory from "@bp/service/git/git-client-factory";
 import { GitClientType } from "@bp/service/git/git.types";
 
@@ -29,9 +29,6 @@ const GITHUB_MERGED_PR_W_OVERRIDES_CONFIG_FILE_CONTENT = {
 
 
 jest.mock("@bp/service/git/git-cli");
-jest.spyOn(GitHubClient.prototype, "createPullRequest");
-jest.spyOn(GitHubClient.prototype, "createPullRequestComment");
-jest.spyOn(GitClientFactory, "getOrCreate");
 
 let parser: ArgsParser;
 let runner: Runner;
@@ -47,6 +44,13 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  jest.restoreAllMocks();
+  jest.resetAllMocks();
+  GitClientFactory.reset();
+  jest.spyOn(GitHubClient.prototype, "createPullRequest");
+  jest.spyOn(GitHubClient.prototype, "createPullRequestComment");
+  jest.spyOn(GitClientFactory, "getOrCreate");
+
   // reset git env tokens
   resetEnvTokens();
 

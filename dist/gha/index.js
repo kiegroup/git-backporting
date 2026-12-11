@@ -1361,31 +1361,22 @@ exports["default"] = GitHubMapper;
 /***/ }),
 
 /***/ 4257:
-/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
 "use strict";
 
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-const logger_service_factory_1 = __importDefault(__nccwpck_require__(8936));
 const rest_1 = __nccwpck_require__(1942);
 /**
- * Singleton factory class for {Octokit} instance
+ * Creates independently configured Octokit clients.
  */
 class OctokitFactory {
-    static logger = logger_service_factory_1.default.getLogger();
-    static octokit;
     static getOctokit(token, apiUrl) {
-        if (!OctokitFactory.octokit) {
-            OctokitFactory.octokit = new rest_1.Octokit({
-                auth: token,
-                userAgent: "kiegroup/git-backporting",
-                baseUrl: apiUrl
-            });
-        }
-        return OctokitFactory.octokit;
+        return new rest_1.Octokit({
+            auth: token,
+            userAgent: "kiegroup/git-backporting",
+            baseUrl: apiUrl
+        });
     }
 }
 exports["default"] = OctokitFactory;

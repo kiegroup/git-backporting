@@ -15,6 +15,13 @@ describe("git client factory test", () => {
     expect(client).toBeInstanceOf(GitHubClient);
   });
 
+  test("reuses the initialized client until the factory is reset", () => {
+    const client = GitClientFactory.getOrCreate(GitClientType.GITHUB, "auth", "https://api.github.com");
+    expect(GitClientFactory.getOrCreate(GitClientType.GITHUB, "auth", "https://api.github.com")).toBe(client);
+    GitClientFactory.reset();
+    expect(GitClientFactory.getOrCreate(GitClientType.GITHUB, "auth", "https://api.github.com")).not.toBe(client);
+  });
+
   test("correctly create gitlab client", () => {
     const client = GitClientFactory.getOrCreate(GitClientType.GITLAB, "auth", "apiurl");
     expect(client).toBeInstanceOf(GitLabClient);

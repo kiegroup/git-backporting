@@ -1400,31 +1400,22 @@ exports["default"] = GitHubMapper;
 /***/ }),
 
 /***/ 4257:
-/***/ (function(__unused_webpack_module, exports, __nccwpck_require__) {
+/***/ ((__unused_webpack_module, exports, __nccwpck_require__) => {
 
 "use strict";
 
-var __importDefault = (this && this.__importDefault) || function (mod) {
-    return (mod && mod.__esModule) ? mod : { "default": mod };
-};
 Object.defineProperty(exports, "__esModule", ({ value: true }));
-const logger_service_factory_1 = __importDefault(__nccwpck_require__(8936));
 const rest_1 = __nccwpck_require__(1942);
 /**
- * Singleton factory class for {Octokit} instance
+ * Creates independently configured Octokit clients.
  */
 class OctokitFactory {
-    static logger = logger_service_factory_1.default.getLogger();
-    static octokit;
     static getOctokit(token, apiUrl) {
-        if (!OctokitFactory.octokit) {
-            OctokitFactory.octokit = new rest_1.Octokit({
-                auth: token,
-                userAgent: "kiegroup/git-backporting",
-                baseUrl: apiUrl
-            });
-        }
-        return OctokitFactory.octokit;
+        return new rest_1.Octokit({
+            auth: token,
+            userAgent: "kiegroup/git-backporting",
+            baseUrl: apiUrl
+        });
     }
 }
 exports["default"] = OctokitFactory;
@@ -22071,7 +22062,7 @@ const dist_src_Octokit = Octokit.plugin(requestLog, legacyRestEndpointMethods, p
 /***/ ((module) => {
 
 "use strict";
-module.exports = JSON.parse('{"name":"@kie/git-backporting","version":"5.0.0","description":"Git backporting is a tool to execute automatic pull request git backporting.","author":"","license":"MIT","private":false,"main":"./dist/gha/index.js","bin":{"git-backporting":"./dist/cli/index.js"},"files":["dist/cli/index.js"],"publishConfig":{"access":"public"},"scripts":{"prepare":"husky install","clean":"rm -rf ./build ./dist","compile":"tsc -p tsconfig.json && tsc-alias -p tsconfig.json","package":"npm run package:cli && npm run package:gha","package:cli":"ncc build ./build/src/bin/cli.js -o dist/cli","package:gha":"ncc build ./build/src/bin/gha.js -o dist/gha","build":"npm run clean && npm run compile && npm run package","test":"jest --silent","test:report":"npm test -- --coverage --testResultsProcessor=jest-sonar-reporter","lint":"eslint . --ext .ts","lint:fix":"npm run lint -- --fix","ts-node":"ts-node","postversion":"npm run build && git add dist && rm -rf build","release":"release-it","release:branch":"git checkout -b release/$(release-it --release-version) main","release:prepare":"release-it --no-npm.publish --no-github.release --no-git.push --no-git.tag --no-git.requireUpstream","release:prepare:all":"npm run release:branch && npm run release:prepare"},"repository":{"type":"git","url":"git+https://github.com/kiegroup/git-backporting.git"},"keywords":["backporting","pull-requests","merge-requests","github-action","cherry-pick"],"bugs":{"url":"https://github.com/kiegroup/git-backporting/issues"},"homepage":"https://github.com/kiegroup/git-backporting#readme","devDependencies":{"@commitlint/cli":"^20.1.0","@commitlint/config-conventional":"^20.0.0","@eslint/js":"^10.0.0","@gitbeaker/rest":"^39.1.0","@kie/mock-github":"^2.0.2","@octokit/webhooks-types":"^6.8.0","@release-it/conventional-changelog":"^10.0.0","@stylistic/eslint-plugin":"^5.10.0","@types/fs-extra":"^9.0.13","@types/jest":"^30.0.0","@types/node":"^18.11.17","@typescript-eslint/eslint-plugin":"^8.66.0","@typescript-eslint/parser":"^8.66.0","@vercel/ncc":"^0.36.0","conventional-commits-parser":"^6.2.0","eslint":"^10.0.0","husky":"^8.0.2","jest":"^30.4.2","jest-sonar-reporter":"^2.0.0","release-it":"^19.0.6","semver":"^7.3.8","ts-jest":"^29.4.12","ts-node":"^10.8.1","tsc-alias":"^1.8.2","tsconfig-paths":"^4.1.0","typescript":"^4.9.3"},"dependencies":{"@actions/core":"^1.10.0","@octokit/rest":"22.0.1","axios":"^1.4.0","commander":"^9.3.0","fs-extra":"^11.1.0","https":"^1.0.0","simple-git":"^4.0.2"},"overrides":{"conventional-changelog-conventionalcommits":"^8.0.0","undici":"6.28.0","brace-expansion":"5.0.8"},"allowScripts":{"unrs-resolver@1.12.2":true}}');
+module.exports = JSON.parse('{"name":"@kie/git-backporting","version":"5.0.0","description":"Git backporting is a tool to execute automatic pull request git backporting.","author":"","license":"MIT","private":false,"main":"./dist/gha/index.js","bin":{"git-backporting":"./dist/cli/index.js"},"files":["dist/cli/index.js"],"publishConfig":{"access":"public"},"scripts":{"prepare":"husky install","clean":"rm -rf ./build ./dist","compile":"tsc -p tsconfig.json && tsc-alias -p tsconfig.json","package":"npm run package:cli && npm run package:gha","package:cli":"ncc build ./build/src/bin/cli.js -o dist/cli","package:gha":"ncc build ./build/src/bin/gha.js -o dist/gha","build":"npm run clean && npm run compile && npm run package","test":"jest --silent","test:report":"npm test -- --coverage --testResultsProcessor=jest-sonar-reporter","lint":"eslint . --ext .ts","lint:fix":"npm run lint -- --fix","ts-node":"ts-node","postversion":"npm run build && git add dist && rm -rf build","release":"release-it","release:branch":"git checkout -b release/$(release-it --release-version) main","release:prepare":"release-it --no-npm.publish --no-github.release --no-git.push --no-git.tag --no-git.requireUpstream","release:prepare:all":"npm run release:branch && npm run release:prepare"},"repository":{"type":"git","url":"git+https://github.com/kiegroup/git-backporting.git"},"keywords":["backporting","pull-requests","merge-requests","github-action","cherry-pick"],"bugs":{"url":"https://github.com/kiegroup/git-backporting/issues"},"homepage":"https://github.com/kiegroup/git-backporting#readme","devDependencies":{"@commitlint/cli":"^20.1.0","@commitlint/config-conventional":"^20.0.0","@eslint/js":"^10.0.0","@gitbeaker/rest":"^39.1.0","@octokit/webhooks-types":"^6.8.0","@release-it/conventional-changelog":"^10.0.0","@stylistic/eslint-plugin":"^5.10.0","@types/fs-extra":"^9.0.13","@types/jest":"^30.0.0","@types/node":"^18.11.17","@typescript-eslint/eslint-plugin":"^8.75.0","@typescript-eslint/parser":"^8.75.0","@vercel/ncc":"^0.36.0","conventional-commits-parser":"^6.2.0","eslint":"^10.17.0","husky":"^8.0.2","jest":"^30.4.2","jest-sonar-reporter":"^2.0.0","nock":"^14.0.16","release-it":"^19.0.6","semver":"^7.3.8","ts-jest":"^29.4.12","ts-node":"^10.8.1","tsc-alias":"^1.8.2","tsconfig-paths":"^4.1.0","typescript":"^4.9.3"},"dependencies":{"@actions/core":"^1.10.0","@octokit/rest":"22.0.1","axios":"^1.4.0","commander":"^9.3.0","fs-extra":"^11.1.0","https":"^1.0.0","simple-git":"^4.0.2"},"overrides":{"conventional-changelog-conventionalcommits":"^8.0.0","undici":"6.29.2","brace-expansion":"5.0.12"},"allowScripts":{"unrs-resolver@1.12.2":true}}');
 
 /***/ }),
 

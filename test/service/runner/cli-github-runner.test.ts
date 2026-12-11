@@ -5,12 +5,13 @@ import ScriptService from "@bp/service/script/script-service";
 import GitHubClient from "@bp/service/git/github/github-client";
 import CLIArgsParser from "@bp/service/args/cli/cli-args-parser";
 import { addProcessArgs, createTestFile, removeTestFile, resetEnvTokens, resetProcessArgs } from "../../support/utils";
-import { mockGitHubClient } from "../../support/mock/git-client-mock-support";
+import { mockGitHubClient } from "../../support/mock/github-client-mock-support";
 import { PullRequestExists } from "@bp/service/git/git-client";
 import GitClientFactory from "@bp/service/git/git-client-factory";
 import { BackportPullRequest, GitClientType } from "@bp/service/git/git.types";
 import LoggerServiceFactory from "@bp/service/logger/logger-service-factory";
 import { AuthTokenId } from "@bp/service/configs/configs.types";
+import nock from "nock";
 
 const GITHUB_MERGED_PR_W_OVERRIDES_CONFIG_FILE_CONTENT_PATHNAME = "./cli-github-runner-pr-merged-with-overrides.json";
 const GITHUB_MERGED_PR_W_OVERRIDES_CONFIG_FILE_CONTENT = {
@@ -33,9 +34,6 @@ const GITHUB_MERGED_PR_W_OVERRIDES_CONFIG_FILE_CONTENT = {
 
 jest.mock("@bp/service/git/git-cli");
 jest.mock("@bp/service/script/script-service");
-jest.spyOn(GitHubClient.prototype, "createPullRequest");
-jest.spyOn(GitHubClient.prototype, "createPullRequestComment");
-jest.spyOn(GitClientFactory, "getOrCreate");
 
 let parser: ArgsParser;
 let runner: Runner;
@@ -51,6 +49,13 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  jest.restoreAllMocks();
+  jest.resetAllMocks();
+  GitClientFactory.reset();
+  jest.spyOn(GitHubClient.prototype, "createPullRequest");
+  jest.spyOn(GitHubClient.prototype, "createPullRequestComment");
+  jest.spyOn(GitClientFactory, "getOrCreate");
+
   // reset process.env variables
   resetProcessArgs();
 
@@ -68,6 +73,25 @@ beforeEach(() => {
 });
 
 describe("cli runner", () => {
+
+  test("continues the backport if checking previous failure comments is unavailable", async () => {
+    // Replace the default comments response with a required HTTP failure.
+    nock.cleanAll();
+    mockGitHubClient(undefined, scope => {
+      scope.get("/repos/owner/reponame/issues/2368/comments").query({ per_page: 100 })
+        .reply(500, { message: "Comments unavailable" });
+    });
+    const warning = jest.spyOn(LoggerServiceFactory.getLogger(), "warn");
+    addProcessArgs([
+      "-tb", "target", "-pr", "https://github.com/owner/reponame/pull/2368",
+      "--enable-err-notification",
+    ]);
+
+    await expect(runner.execute()).resolves.toBeUndefined();
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining("Unable to fetch the comments"));
+    expect(GitCLIService.prototype.push).toHaveBeenCalledTimes(1);
+    expect(GitHubClient.prototype.createPullRequest).toHaveBeenCalledTimes(1);
+  });
 
   test("reports success, failure, and skipped targets in the final report", async () => {
     const logger = LoggerServiceFactory.getLogger();

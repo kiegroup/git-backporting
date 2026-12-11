@@ -1,5 +1,5 @@
 import GitClientFactory from "@bp/service/git/git-client-factory";
-import { NEW_GITLAB_MR_ID, SECOND_NEW_GITLAB_MR_ID, getAxiosMocked, postAxiosMocked, putAxiosMocked } from "../../../support/mock/git-client-mock-support";
+import { NEW_GITLAB_MR_ID, SECOND_NEW_GITLAB_MR_ID, getAxiosMocked, postAxiosMocked, putAxiosMocked } from "../../../support/mock/gitlab-client-mock-support";
 import { BackportPullRequest, GitClientType, GitPullRequest } from "@bp/service/git/git.types";
 import GitLabClient from "@bp/service/git/gitlab/gitlab-client";
 import axios from "axios";
