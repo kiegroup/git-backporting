@@ -2,7 +2,7 @@ import GitClientFactory from "@bp/service/git/git-client-factory";
 import { GitPullRequest, GitClientType } from "@bp/service/git/git.types";
 import GitHubClient from "@bp/service/git/github/github-client";
 import { MERGED_PR_FIXTURE, REBASE_MERGED_PR_FIXTURE, REPO, TARGET_OWNER } from "../../../support/mock/github-data";
-import { mockGitHubClient } from "../../../support/mock/git-client-mock-support";
+import { mockGitHubClient } from "../../../support/mock/github-client-mock-support";
 
 describe("github service", () => {
 

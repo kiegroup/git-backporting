@@ -2,7 +2,7 @@ import GitClientFactory from "@bp/service/git/git-client-factory";
 import { GitPullRequest, GitClientType } from "@bp/service/git/git.types";
 import GitHubClient from "@bp/service/git/github/github-client";
 import { CB_FORGEJO_OWNER, CB_FORGEJO_REPO, CB_FORGEJO_PR_NUMBER } from "../../../support/mock/codeberg-data";
-import { mockCodebergClient } from "../../../support/mock/git-client-mock-support";
+import { mockCodebergClient } from "../../../support/mock/codeberg-client-mock-support";
 
 describe("codeberg/forgejo service", () => {
 

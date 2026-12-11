@@ -4,7 +4,7 @@ import GitCLIService from "@bp/service/git/git-cli";
 import GitLabClient from "@bp/service/git/gitlab/gitlab-client";
 import GHAArgsParser from "@bp/service/args/gha/gha-args-parser";
 import { createTestFile, removeTestFile, resetEnvTokens, spyGetInput } from "../../support/utils";
-import { getAxiosMocked } from "../../support/mock/git-client-mock-support";
+import { getAxiosMocked } from "../../support/mock/gitlab-client-mock-support";
 import { MERGED_SQUASHED_MR } from "../../support/mock/gitlab-data";
 import GitClientFactory from "@bp/service/git/git-client-factory";
 import { GitClientType } from "@bp/service/git/git.types";
@@ -42,9 +42,6 @@ jest.mock("axios", () => {
 });
 
 jest.mock("@bp/service/git/git-cli");
-jest.spyOn(GitLabClient.prototype, "createPullRequest");
-jest.spyOn(GitLabClient.prototype, "createPullRequestComment");
-jest.spyOn(GitClientFactory, "getOrCreate");
 
 let parser: ArgsParser;
 let runner: Runner;
@@ -60,6 +57,13 @@ afterAll(() => {
 });
 
 beforeEach(() => {
+  jest.restoreAllMocks();
+  jest.resetAllMocks();
+  GitClientFactory.reset();
+  jest.spyOn(GitLabClient.prototype, "createPullRequest");
+  jest.spyOn(GitLabClient.prototype, "createPullRequestComment");
+  jest.spyOn(GitClientFactory, "getOrCreate");
+
   // reset git env tokens
   resetEnvTokens();
 

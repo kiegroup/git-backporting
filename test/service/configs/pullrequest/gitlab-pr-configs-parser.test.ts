@@ -3,7 +3,7 @@ import { Configs } from "@bp/service/configs/configs.types";
 import PullRequestConfigsParser from "@bp/service/configs/pullrequest/pr-configs-parser";
 import GitClientFactory from "@bp/service/git/git-client-factory";
 import { GitClientType } from "@bp/service/git/git.types";
-import { getAxiosMocked } from "../../../support/mock/git-client-mock-support";
+import { getAxiosMocked } from "../../../support/mock/gitlab-client-mock-support";
 import { CLOSED_NOT_MERGED_MR, MERGED_SQUASHED_MR, OPEN_MR } from "../../../support/mock/gitlab-data";
 import GHAArgsParser from "@bp/service/args/gha/gha-args-parser";
 import { createTestFile, removeTestFile, resetEnvTokens, spyGetInput } from "../../../support/utils";
