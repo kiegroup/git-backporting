@@ -44,3 +44,19 @@ home, and XDG environment to it, restoring the environment afterward. This also
 isolates simple-git subprocesses, which deliberately strip ambient `GIT_*`
 variables. User Git configuration, signing, hooks, and repository/index variables
 exported by a Git hook must not affect the repositories being tested.
+
+## Coverage reporting in GitHub Actions
+
+`coverage.yml` runs head and base coverage on `pull_request` with a read-only token.
+It uploads small raw JSON summaries; Jest still enforces the coverage thresholds.
+Failed tests remain failed checks, with any generated summaries kept as artifacts.
+
+`coverage-report.yml` handles successful runs through `workflow_run`. It executes
+only default-branch reporting code, validates the run and current fork/PR head,
+and downloads the selected artifact IDs without extracting archives. Only bounded
+numeric counts are rendered into a bot-owned PR comment comparing head and base.
+Retries select the latest artifact for each revision; stale reports are skipped.
+
+GitHub activates a new `workflow_run` workflow only after it exists on the default
+branch. Before merge, verify the producer's checks/artifacts and test the reporter
+against those artifacts; automatic comments start after the reporting workflow lands.

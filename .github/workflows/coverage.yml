@@ -1,7 +1,7 @@
-name: 'coverage report'
+name: coverage
 
 on:
-  pull_request_target:
+  pull_request:
     branches:
       - main
     paths-ignore:
@@ -12,15 +12,50 @@ on:
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/dependabot.yml'
 
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   coverage:
+    name: Coverage (${{ matrix.revision }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        revision: [head, base]
     steps:
       - uses: actions/checkout@v7
+        with:
+          repository: ${{ matrix.revision == 'head' && github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ matrix.revision == 'head' && github.event.pull_request.head.sha || github.event.pull_request.base.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: 24
       - run: npm ci
-      - uses: ArtiomTr/jest-coverage-report-action@v2
+      - name: Run tests with coverage
+        run: >-
+          npm test -- --ci --coverage --collectCoverageFrom='src/**/*.ts'
+          --coverageReporters=json-summary --coverageReporters=text
+          --coverageDirectory=coverage
+      - name: Prepare raw coverage summary
+        if: always()
+        env:
+          REVISION: ${{ matrix.revision }}
+        run: |
+          if [ -f coverage/coverage-summary.json ]; then
+            cp coverage/coverage-summary.json "coverage/coverage-${REVISION}.json"
+          fi
+      - name: Upload coverage summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          test-script: npm test
+          path: coverage/coverage-${{ matrix.revision }}.json
+          archive: false
+          if-no-files-found: warn
+          retention-days: 7
